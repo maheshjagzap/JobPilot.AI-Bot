@@ -1,0 +1,52 @@
+# ── .NET build output ─────────────────────────────────────
+**/bin/
+**/obj/
+
+# ── NuGet ─────────────────────────────────────────────────
+*.nupkg
+**/packages/
+!**/packages/build/
+
+# ── EF Core tools temp file ───────────────────────────────
+*.Designer.cs.bak
+
+# ── User-specific VS / Rider files ────────────────────────
+*.user
+*.suo
+.vs/
+.idea/
+*.DotSettings.user
+
+# ── Runtime / log files ───────────────────────────────────
+*.log
+startup.log
+startup_err.log
+
+# ── Uploaded resume files (user data, never commit) ───────
+JobApplyBot/wwwroot/uploads/
+
+# ── Sensitive config (keep appsettings.json but ignore
+#    any local override with real secrets) ─────────────────
+appsettings.Development.json
+appsettings.Local.json
+secrets.json
+
+# ── OS noise ──────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Test artefacts ────────────────────────────────────────
+TestResults/
+*.trx
+coverage.xml
+
+# ── Token file used during local dev ──────────────────────
+token.txt
+test_resume.pdf
+invalid.json
+mixed.json
+prep.json
+t7.json
+t7b.json
+t9.json

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quick Email · JobApplyBot</title><link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/dashboard.css"><link rel="stylesheet" href="css/responsive.css"></head>
+<body data-page="quick-email"><div class="app-shell"><aside class="sidebar" id="sidebar"></aside><div class="sidebar-backdrop" id="sidebar-backdrop"></div><main class="main-area"><header class="topbar"><div class="topbar-left"><button class="icon-button mobile-menu-button" data-menu-toggle aria-label="Open navigation">☰</button><span class="topbar-title">Quick Email</span></div><div class="topbar-right"><div class="topbar-user"><span class="avatar" data-user-initials>U</span><span class="topbar-user-copy"><b data-user-name>My account</b><small>Personal workspace</small></span></div></div></header><div class="page-content">
+
+<section class="page-heading"><div><span class="eyebrow">QUICK APPLY</span><h1>Quick Email</h1><p>Add email addresses one by one — or paste a whole list at once — then click Send Application Email.</p></div></section>
+
+<section class="card">
+  <div class="card-header"><div><h2>1. Add email addresses</h2><p class="card-subtitle">Type one address and press Add, or paste many at once and press Add All.</p></div></div>
+  <div class="card-body">
+    <div class="quick-add-row">
+      <input type="text" class="search-input" id="quick-email-input" placeholder="hr@company.com" aria-label="HR email address" autocomplete="off">
+      <button class="button button-primary" id="quick-add-email">Add</button>
+    </div>
+    <div class="quick-paste-row">
+      <textarea class="wide-textarea" id="quick-paste-input" rows="6" placeholder="Paste multiple addresses here — one per line, or comma / semicolon separated:&#10;&#10;recruiters@coditas.com&#10;hr@company.com, careers@another.com"></textarea>
+      <button class="button button-secondary" id="quick-add-all">Add All</button>
+    </div>
+    <div id="quick-email-count" class="muted">No addresses added yet.</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header"><div><h2>2. Recipients list</h2><p class="card-subtitle">Every address you added. Remove any you do not want before sending.</p></div><button class="button button-secondary button-small" id="quick-clear-list">Clear all</button></div>
+  <div class="card-body"><div id="quick-email-list"></div></div>
+</section>
+
+<section class="card">
+  <div class="card-header"><div><h2>3. Default resume</h2><p class="card-subtitle">Attached automatically to every email.</p></div></div>
+  <div class="card-body"><div id="quick-resume"></div></div>
+</section>
+
+<section class="card">
+  <div class="card-header"><div><h2>4. Default email template</h2><p class="card-subtitle">The exact saved universal message is sent to every recipient unchanged.</p></div></div>
+  <div class="card-body"><div id="quick-template"></div></div>
+</section>
+
+<div class="field-actions"><button class="button button-primary" id="send-application-email">Send Application Email</button></div>
+
+<section class="card">
+  <div class="card-header"><div><h2>5. Sending status</h2><p class="card-subtitle">Live progress of the current batch. Nothing is sent when the page loads.</p></div>
+  <div class="heading-actions"><button class="button button-secondary" id="stop-quick-sending">Stop sending</button><button class="button button-secondary" id="refresh-quick-status">Refresh</button></div></div>
+  <div class="card-body"><div id="quick-status" class="muted">No batch started in this session yet.</div></div>
+  <div id="quick-recipients" class="table-wrap mobile-scroll"></div>
+</section>
+
+</div></main></div><div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+<div class="modal-backdrop" id="quick-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="quick-confirm-title">
+  <section class="modal"><header class="modal-head"><h2 id="quick-confirm-title">Send application email?</h2><button class="modal-close" data-modal-close aria-label="Close">×</button></header>
+  <div class="modal-content"><p id="quick-confirm-text"></p></div>
+  <footer class="modal-footer"><button class="button button-secondary" data-modal-close>Cancel</button><button class="button button-primary" id="quick-confirm-send">Confirm and send</button></footer></section>
+</div>
+
+<script src="js/config.js"></script><script src="js/api.js"></script><script src="js/quick-email.js"></script></body></html>
