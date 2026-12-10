@@ -1,12 +1,11 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using JobApplyBot.Data;
 using JobApplyBot.DTOs;
 using JobApplyBot.DTOs.Application;
 using JobApplyBot.Helpers;
-using JobApplyBot.Models;
+using JobApplyBot.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace JobApplyBot.Controllers;
 
@@ -16,43 +15,44 @@ namespace JobApplyBot.Controllers;
 [Produces("application/json")]
 public class ApplicationController : ControllerBase
 {
-    private readonly JobApplyBotDbContext _db;
-    private readonly EmailSenderService _emailSender;
+    private readonly InMemoryStore _store;
+    private readonly NoDbEmailSenderService _emailSender;
     private readonly IConfiguration _config;
 
-    public ApplicationController(JobApplyBotDbContext db, EmailSenderService emailSender, IConfiguration config)
+    public ApplicationController(InMemoryStore store, NoDbEmailSenderService emailSender, IConfiguration config)
     {
-        _db          = db;
+        _store       = store;
         _emailSender = emailSender;
         _config      = config;
     }
 
-    private int CurrentUserId =>
-        int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? throw new UnauthorizedAccessException("User identity not found."));
+    private string CurrentUserFullName =>
+        User.FindFirstValue(JwtRegisteredClaimNames.Name)
+        ?? User.FindFirstValue(ClaimTypes.Name)
+        ?? _config["SingleUser:FullName"]
+        ?? "Applicant";
 
     /// <summary>
-    /// Quick Email: create applications for one or more HR email addresses using the
-    /// user's default resume and default email template, then send only those applications.
-    /// No recruiter name, company, or job details are required.
+    /// Quick Email: paste HR email addresses, pick them up from your default resume + template, send.
     /// </summary>
     // POST /api/application/quick-send
     [HttpPost("quick-send")]
     [ProducesResponseType(typeof(ApiResponse<QuickSendResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> QuickSend([FromBody] QuickSendRequest request)
+    public IActionResult QuickSend([FromBody] QuickSendRequest request)
     {
-        var uid = CurrentUserId;
-
-        // ── 1. Validate and normalize the addresses ───────────────────────
         if (request.EmailAddresses == null || request.EmailAddresses.Count == 0)
             return BadRequest(ApiResponse.Fail("Enter at least one HR email address."));
 
+        if (_emailSender.IsRunning)
+            return BadRequest(ApiResponse.Fail(
+                "Email sending is already in progress. Wait for it to finish, then try again."));
+
         var maxBatch = _config.GetValue("ApplicationSettings:MaxEmailsPerBatch", 50);
 
-        var valid      = new List<string>();
-        var invalid    = new List<string>();
-        var duplicates = 0;
+        // ── 1. Validate emails ────────────────────────────────────────────
+        var valid   = new List<string>();
+        var invalid = new List<string>();
 
         foreach (var raw in request.EmailAddresses)
         {
@@ -65,203 +65,107 @@ public class ApplicationController : ControllerBase
             }
 
             var normalized = addr.Address.ToLowerInvariant();
-            if (valid.Contains(normalized))
-            {
-                duplicates++;
-                continue;
-            }
-            valid.Add(normalized);
+            if (!valid.Contains(normalized))
+                valid.Add(normalized);
         }
 
         if (valid.Count == 0)
             return BadRequest(ApiResponse.Fail(
-                "No valid email addresses were provided. Invalid: " + string.Join(", ", invalid)));
+                "No valid email addresses provided. Invalid: " + string.Join(", ", invalid)));
 
         if (valid.Count > maxBatch)
             return BadRequest(ApiResponse.Fail(
                 $"Too many recipients ({valid.Count}). The batch limit is {maxBatch}."));
 
-        // Sending is single-flight; do not create any records if a batch is running.
-        if (_emailSender.IsRunning)
-            return BadRequest(ApiResponse.Fail(
-                "Email sending is already in progress. Wait for it to finish, then try again."));
-
-        // ── 2. Default resume ────────────────────────────────────────────
-        var resume = await _db.Resumes.FirstOrDefaultAsync(
-            r => r.UserId == uid && r.IsDefault);
+        // ── 2. Default resume ─────────────────────────────────────────────
+        var resume = _store.GetDefaultResume();
         if (resume == null)
             return BadRequest(ApiResponse.Fail(
-                "No default resume set. Upload a resume and set it as default first."));
+                "No default resume set. Upload a resume first."));
 
-        // ── 3. Default email template ────────────────────────────────────
-        var template = await _db.EmailTemplates.FirstOrDefaultAsync(
-            t => t.UserId == uid && t.IsDefault && t.IsActive);
+        // ── 3. Default template ───────────────────────────────────────────
+        var template = _store.GetDefaultTemplate();
         if (template == null)
             return BadRequest(ApiResponse.Fail(
-                "No default email template set. Create a template and set it as default first."));
+                "No default email template set. Create a template first."));
 
-        // ── 4. Candidate name (from the user account) ─────────────────────
-        var user = await _db.Users.FindAsync(uid);
-        var candidateName = user?.FullName;
+        // ── 4. Subject and body ───────────────────────────────────────────
+        var candidateName = _config["SingleUser:FullName"];
 
-        // ── 5. Subject and body ───────────────────────────────────────────
-        // The saved subject template is used when it can be fully resolved.
-        // If it still contains {JobTitle} or {CompanyName} placeholders (Quick
-        // Email knows neither), a generic subject that needs no company or
-        // job information is used instead. The body is the exact saved
-        // universal message with only the candidate name placeholder resolved.
         var savedSubject = template.SubjectTemplate?.Trim();
-        var hasUnresolvablePlaceholders =
+        var hasUnresolvable =
             savedSubject != null && (
                 savedSubject.Contains("{JobTitle}", StringComparison.OrdinalIgnoreCase) ||
                 savedSubject.Contains("{CompanyName}", StringComparison.OrdinalIgnoreCase));
 
-        var subject = !string.IsNullOrWhiteSpace(savedSubject) && !hasUnresolvablePlaceholders
+        var subject = !string.IsNullOrWhiteSpace(savedSubject) && !hasUnresolvable
             ? EmailGeneratorHelper.ResolveCandidatePlaceholder(savedSubject, candidateName)
             : EmailGeneratorHelper.GenerateQuickSubject(candidateName);
 
         var body = EmailGeneratorHelper.ResolveCandidatePlaceholder(
             template.UniversalMessage, candidateName);
 
-        // ── 6. Existing recruiters for these emails (reuse when present) ─
-        var existingRecruiters = await _db.Recruiters
-            .Where(r => r.UserId == uid && valid.Contains(r.Email.ToLower()))
-            .ToListAsync();
-        var recruiterByEmail = existingRecruiters
-            .GroupBy(r => r.Email.ToLowerInvariant())
-            .ToDictionary(g => g.Key, g => g.First());
-
-        // ── 7. Skip recipients that already have an unsent/sent application
-        var busyRecruiterIds = await _db.Applications
-            .Where(a => a.Recruiter.UserId == uid
-                     && (a.Status == ApplicationStatus.Pending
-                         || a.Status == ApplicationStatus.Sent
-                         || a.Status == ApplicationStatus.Processing))
-            .Select(a => a.RecruiterId)
-            .ToHashSetAsync();
-
-        var response = new QuickSendResponse
-        {
-            BatchId        = Guid.NewGuid().ToString("N"),
-            InvalidEmails  = invalid,
-            Subject        = subject,
-            ResumeFileName = resume.FileName,
-            TemplateName   = template.TemplateName
-        };
-
-        var newApps = new List<Application>();
+        // ── 5. Create send records and queue ──────────────────────────────
+        var batchId = Guid.NewGuid().ToString("N");
+        var newIds  = new List<int>();
 
         foreach (var email in valid)
         {
-            if (!recruiterByEmail.TryGetValue(email, out var recruiter))
-            {
-                // Temporary recruiter record: only the email, everything else null.
-                recruiter = new Recruiter
-                {
-                    UserId  = uid,
-                    Email   = email,
-                    IsActive = true,
-                    CreatedAt = DateTime.UtcNow
-                };
-                _db.Recruiters.Add(recruiter);
-                await _db.SaveChangesAsync();
-                recruiterByEmail[email] = recruiter;
-            }
-
-            if (busyRecruiterIds.Contains(recruiter.Id))
-            {
-                response.Skipped++;
-                response.SkippedEmails.Add(email);
-                continue;
-            }
-
-            newApps.Add(new Application
-            {
-                RecruiterId     = recruiter.Id,
-                ResumeId        = resume.Id,
-                EmailTemplateId = template.Id,
-                Subject         = subject,
-                EmailBody       = body,   // exact saved message for every recipient
-                Status          = ApplicationStatus.Pending,
-                BatchId         = response.BatchId,
-                CreatedAt       = DateTime.UtcNow
-            });
+            var record = _store.AddSendRecord(batchId, email, subject, body);
+            newIds.Add(record.Id);
         }
 
-        response.TotalRecipients = valid.Count;
+        _emailSender.Start(newIds);
 
-        if (newApps.Count > 0)
+        var response = new QuickSendResponse
         {
-            _db.Applications.AddRange(newApps);
-            await _db.SaveChangesAsync();
-        }
-
-        response.Created = newApps.Count;
-
-        if (response.Created == 0)
-            return BadRequest(ApiResponse.Fail(
-                $"No new applications created. {response.Skipped} recipient(s) already have a pending or sent application. " +
-                "Wait for those to finish, or use the Applications page to review them."));
-
-        // ── 8. Send only the applications created by this request ────────
-        var savedApps = await _db.Applications
-            .Where(a => a.BatchId == response.BatchId)
-            .Include(a => a.Recruiter)
-            .Include(a => a.Resume)
-            .Include(a => a.EmailTemplate)
-            .ToListAsync();
-        response.Applications = savedApps.Select(MapToResponse).ToList();
-
-        _emailSender.Start(uid, savedApps.Select(a => a.Id).ToList());
+            BatchId        = batchId,
+            InvalidEmails  = invalid,
+            Subject        = subject,
+            ResumeFileName = resume.FileName,
+            TemplateName   = template.TemplateName,
+            TotalRecipients = valid.Count,
+            Created        = newIds.Count
+        };
 
         return Ok(ApiResponse<QuickSendResponse>.Ok(response,
-            $"Quick Email batch started: {response.Created} recipient(s), {response.Skipped} skipped, {invalid.Count} invalid."));
+            $"Quick Email batch started: {newIds.Count} recipient(s), {invalid.Count} invalid."));
     }
 
-    /// <summary>Status of a Quick Email batch, scoped to the authenticated user.</summary>
+    /// <summary>Status of a Quick Email batch.</summary>
     // GET /api/application/quick-send/status/{batchId}
     [HttpGet("quick-send/status/{batchId}")]
     [ProducesResponseType(typeof(ApiResponse<QuickSendStatusResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> QuickSendStatus(string batchId)
+    public IActionResult QuickSendStatus(string batchId)
     {
-        var uid = CurrentUserId;
-
-        var apps = await _db.Applications
-            .Where(a => a.Recruiter.UserId == uid && a.BatchId == batchId)
-            .Include(a => a.Recruiter)
-            .Include(a => a.EmailLogs)
-            .OrderBy(a => a.Id)
-            .ToListAsync();
-
-        if (apps.Count == 0)
-            return NotFound(ApiResponse.Fail("Quick Email batch not found."));
+        var records = _store.GetBatch(batchId);
+        if (records.Count == 0)
+            return NotFound(ApiResponse.Fail("Batch not found."));
 
         var status = new QuickSendStatusResponse
         {
             BatchId = batchId,
-            Total   = apps.Count
+            Total   = records.Count
         };
 
-        foreach (var app in apps)
+        foreach (var r in records)
         {
-            switch (app.Status)
+            switch (r.Status)
             {
-                case ApplicationStatus.Pending:    status.Pending++;    break;
-                case ApplicationStatus.Processing: status.Processing++; break;
-                case ApplicationStatus.Sent:       status.Sent++;       break;
-                default:                           status.Failed++;     break;
+                case "Pending":    status.Pending++;    break;
+                case "Processing": status.Processing++; break;
+                case "Sent":       status.Sent++;       break;
+                default:           status.Failed++;     break;
             }
-
-            var lastLog = app.EmailLogs.OrderByDescending(l => l.Id).FirstOrDefault();
 
             status.Recipients.Add(new QuickSendRecipientStatus
             {
-                ApplicationId = app.Id,
-                Email         = app.Recruiter.Email,
-                Status        = app.Status,
-                ErrorMessage  = lastLog?.ErrorMessage,
-                SentAt        = app.SentAt
+                ApplicationId = r.Id,
+                Email         = r.Email,
+                Status        = r.Status,
+                ErrorMessage  = r.Error,
+                SentAt        = r.SentAt
             });
         }
 
@@ -270,87 +174,42 @@ public class ApplicationController : ControllerBase
         return Ok(ApiResponse<QuickSendStatusResponse>.Ok(status,
             status.IsFinished
                 ? $"Batch finished. {status.Sent} sent, {status.Failed} failed."
-                : "Batch is still being processed."));
+                : "Batch is still processing."));
     }
 
-    /// <summary>Stop the background email sender after the current email completes.</summary>
+    /// <summary>Stop the background email sender.</summary>
     // POST /api/application/stop
     [HttpPost("stop")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public IActionResult Stop()
     {
         _emailSender.Stop();
-        return Ok(ApiResponse.Ok("Stop signal sent. The current email (if any) will finish before stopping."));
+        return Ok(ApiResponse.Ok("Stop signal sent."));
     }
 
-    /// <summary>Get all applications. Optionally filter by status.</summary>
+    /// <summary>Get all send records (in-memory history).</summary>
     // GET /api/application
     [HttpGet]
     [ProducesResponseType(typeof(ApiListResponse<ApplicationResponse>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAll([FromQuery] string? status = null)
+    public IActionResult GetAll([FromQuery] string? status = null)
     {
-        var uid   = CurrentUserId;
-        var query = _db.Applications
-            .Include(a => a.Recruiter)
-            .Include(a => a.Resume)
-            .Include(a => a.EmailTemplate)
-            .Where(a => a.Recruiter.UserId == uid);
+        var list = _store.SendHistory.AsEnumerable();
 
         if (!string.IsNullOrWhiteSpace(status))
-        {
-            var validStatuses = new[] {
-                ApplicationStatus.Pending, ApplicationStatus.Processing,
-                ApplicationStatus.Sent,    ApplicationStatus.Failed,
-                ApplicationStatus.Skipped
-            };
-            if (!validStatuses.Contains(status, StringComparer.OrdinalIgnoreCase))
-                return BadRequest(ApiResponse.Fail(
-                    $"Invalid status filter. Use: {string.Join(", ", validStatuses)}"));
+            list = list.Where(r => string.Equals(r.Status, status, StringComparison.OrdinalIgnoreCase));
 
-            query = query.Where(a => a.Status == status);
-        }
-
-        var list = await query.OrderByDescending(a => a.CreatedAt).ToListAsync();
-        return Ok(ApiListResponse<ApplicationResponse>.Ok(list.Select(MapToResponse)));
-    }
-
-    /// <summary>Get a single application by ID.</summary>
-    // GET /api/application/{id}
-    [HttpGet("{id:int}")]
-    [ProducesResponseType(typeof(ApiResponse<ApplicationResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetById(int id)
-    {
-        var uid = CurrentUserId;
-        var app = await _db.Applications
-            .Include(a => a.Recruiter)
-            .Include(a => a.Resume)
-            .Include(a => a.EmailTemplate)
-            .FirstOrDefaultAsync(a => a.Id == id && a.Recruiter.UserId == uid);
-
-        if (app == null)
-            return NotFound(ApiResponse.Fail("Application not found."));
-
-        return Ok(ApiResponse<ApplicationResponse>.Ok(MapToResponse(app)));
+        var mapped = list.OrderByDescending(r => r.CreatedAt).Select(MapToResponse);
+        return Ok(ApiListResponse<ApplicationResponse>.Ok(mapped));
     }
 
     // ── Mapping ───────────────────────────────────────────────────────────
-    private static ApplicationResponse MapToResponse(Application a) => new()
+    private static ApplicationResponse MapToResponse(SendRecord r) => new()
     {
-        Id              = a.Id,
-        RecruiterId     = a.RecruiterId,
-        RecruiterEmail  = a.Recruiter.Email,
-        RecruiterName   = a.Recruiter.RecruiterName,
-        CompanyName     = a.Recruiter.CompanyName,
-        JobTitle       = a.Recruiter.JobTitle,
-        ResumeId        = a.ResumeId,
-        ResumeFileName  = a.Resume.FileName,
-        EmailTemplateId = a.EmailTemplateId,
-        TemplateName    = a.EmailTemplate.TemplateName,
-        Subject         = a.Subject,
-        EmailBody       = a.EmailBody,
-        Status          = a.Status,
-        SentAt          = a.SentAt,
-        CreatedAt       = a.CreatedAt
+        Id             = r.Id,
+        RecruiterEmail = r.Email,
+        Subject        = r.Subject,
+        Status         = r.Status,
+        SentAt         = r.SentAt,
+        CreatedAt      = r.CreatedAt
     };
 }

@@ -1,12 +1,9 @@
-using System.Security.Claims;
-using JobApplyBot.Data;
 using JobApplyBot.DTOs;
 using JobApplyBot.DTOs.Resume;
 using JobApplyBot.Helpers;
-using JobApplyBot.Models;
+using JobApplyBot.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace JobApplyBot.Controllers;
 
@@ -16,20 +13,16 @@ namespace JobApplyBot.Controllers;
 [Produces("application/json")]
 public class ResumeController : ControllerBase
 {
-    private readonly JobApplyBotDbContext _db;
+    private readonly InMemoryStore _store;
     private readonly IConfiguration _config;
     private readonly IWebHostEnvironment _env;
 
-    public ResumeController(JobApplyBotDbContext db, IConfiguration config, IWebHostEnvironment env)
+    public ResumeController(InMemoryStore store, IConfiguration config, IWebHostEnvironment env)
     {
-        _db     = db;
+        _store  = store;
         _config = config;
         _env    = env;
     }
-
-    private int CurrentUserId =>
-        int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? throw new UnauthorizedAccessException("User identity not found."));
 
     private string WebRoot => _env.WebRootPath
         ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
@@ -47,42 +40,24 @@ public class ResumeController : ControllerBase
         if (!valid) return BadRequest(ApiResponse.Fail(error));
 
         var uploadRoot   = Path.Combine(WebRoot, "uploads");
-        var relativePath = await FileHelper.SaveResumeAsync(file, uploadRoot, CurrentUserId);
+        var relativePath = await FileHelper.SaveResumeAsync(file, uploadRoot, 1); // userId = 1 (single user)
         var ext          = Path.GetExtension(file.FileName).TrimStart('.').ToLowerInvariant();
 
-        // If this is the user's first resume, auto-set it as default
-        bool hasAny = await _db.Resumes.AnyAsync(r => r.UserId == CurrentUserId);
+        var record = _store.AddResume(Path.GetFileName(file.FileName), relativePath, ext);
+        var dto    = MapToResponse(record);
 
-        var resume = new Resume
-        {
-            UserId     = CurrentUserId,
-            FileName   = Path.GetFileName(file.FileName),
-            FilePath   = relativePath,
-            FileType   = ext,
-            IsDefault  = !hasAny,
-            UploadedAt = DateTime.UtcNow
-        };
-
-        _db.Resumes.Add(resume);
-        await _db.SaveChangesAsync();
-
-        var dto = MapToResponse(resume);
-        return CreatedAtAction(nameof(GetById), new { id = resume.Id },
+        return CreatedAtAction(nameof(GetById), new { id = record.Id },
             ApiResponse<ResumeResponse>.Ok(dto, "Resume uploaded successfully."));
     }
 
-    /// <summary>Get all resumes for the authenticated user.</summary>
+    /// <summary>Get all resumes.</summary>
     // GET /api/resume
     [HttpGet]
     [ProducesResponseType(typeof(ApiListResponse<ResumeResponse>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAll()
+    public IActionResult GetAll()
     {
-        var resumes = await _db.Resumes
-            .Where(r => r.UserId == CurrentUserId)
-            .OrderByDescending(r => r.UploadedAt)
-            .ToListAsync();
-
-        return Ok(ApiListResponse<ResumeResponse>.Ok(resumes.Select(MapToResponse)));
+        var list = _store.Resumes.OrderByDescending(r => r.UploadedAt).Select(MapToResponse);
+        return Ok(ApiListResponse<ResumeResponse>.Ok(list));
     }
 
     /// <summary>Get a single resume by ID.</summary>
@@ -90,77 +65,53 @@ public class ResumeController : ControllerBase
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(ApiResponse<ResumeResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetById(int id)
+    public IActionResult GetById(int id)
     {
-        var resume = await _db.Resumes
-            .FirstOrDefaultAsync(r => r.Id == id && r.UserId == CurrentUserId);
-
-        if (resume == null)
-            return NotFound(ApiResponse.Fail("Resume not found."));
-
-        return Ok(ApiResponse<ResumeResponse>.Ok(MapToResponse(resume)));
+        var r = _store.GetResume(id);
+        return r == null
+            ? NotFound(ApiResponse.Fail("Resume not found."))
+            : Ok(ApiResponse<ResumeResponse>.Ok(MapToResponse(r)));
     }
 
-    /// <summary>Set a resume as the default for all future applications.</summary>
+    /// <summary>Set a resume as the default.</summary>
     // PUT /api/resume/{id}/set-default
     [HttpPut("{id:int}/set-default")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> SetDefault(int id)
+    public IActionResult SetDefault(int id)
     {
-        var target = await _db.Resumes
-            .FirstOrDefaultAsync(r => r.Id == id && r.UserId == CurrentUserId);
-
-        if (target == null)
-            return NotFound(ApiResponse.Fail("Resume not found."));
-
-        // Clear existing default for this user
-        await _db.Resumes
-            .Where(r => r.UserId == CurrentUserId && r.IsDefault)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDefault, false));
-
-        target.IsDefault = true;
-        await _db.SaveChangesAsync();
-
-        return Ok(ApiResponse.Ok($"'{target.FileName}' is now the default resume."));
+        var ok = _store.SetDefaultResume(id);
+        return ok
+            ? Ok(ApiResponse.Ok("Default resume updated."))
+            : NotFound(ApiResponse.Fail("Resume not found."));
     }
 
-    /// <summary>Delete a resume. Resumes linked to application history cannot be deleted.</summary>
+    /// <summary>Delete a resume.</summary>
     // DELETE /api/resume/{id}
     [HttpDelete("{id:int}")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Delete(int id)
+    public IActionResult Delete(int id)
     {
-        var resume = await _db.Resumes
-            .FirstOrDefaultAsync(r => r.Id == id && r.UserId == CurrentUserId);
-
-        if (resume == null)
-            return NotFound(ApiResponse.Fail("Resume not found."));
-
-        bool linked = await _db.Applications.AnyAsync(a => a.ResumeId == id);
-        if (linked)
-            return Conflict(ApiResponse.Fail(
-                "Cannot delete this resume because it is linked to application history."));
+        var r = _store.GetResume(id);
+        if (r == null) return NotFound(ApiResponse.Fail("Resume not found."));
 
         // Delete physical file
-        var fullPath = FileHelper.GetFullPath(WebRoot, resume.FilePath);
+        var fullPath = FileHelper.GetFullPath(WebRoot, r.FilePath);
         if (System.IO.File.Exists(fullPath))
             System.IO.File.Delete(fullPath);
 
-        _db.Resumes.Remove(resume);
-        await _db.SaveChangesAsync();
+        _store.DeleteResume(id);
         return Ok(ApiResponse.Ok("Resume deleted."));
     }
 
     // ── Mapping ───────────────────────────────────────────────────────────
-    private static ResumeResponse MapToResponse(Resume r) => new()
+    private static ResumeResponse MapToResponse(ResumeRecord r) => new()
     {
-        Id          = r.Id,
-        FileName    = r.FileName,
-        FileType    = r.FileType,
-        IsDefault   = r.IsDefault,
-        UploadedAt  = r.UploadedAt
+        Id         = r.Id,
+        FileName   = r.FileName,
+        FileType   = r.FileType,
+        IsDefault  = r.IsDefault,
+        UploadedAt = r.UploadedAt
     };
 }

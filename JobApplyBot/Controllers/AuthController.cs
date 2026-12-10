@@ -1,98 +1,63 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
-using JobApplyBot.Data;
 using JobApplyBot.DTOs;
 using JobApplyBot.DTOs.Auth;
 using JobApplyBot.Helpers;
-using JobApplyBot.Models;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 namespace JobApplyBot.Controllers;
 
+/// <summary>
+/// No-DB auth: single user whose credentials live in appsettings.json under SingleUser.
+/// </summary>
 [ApiController]
 [Route("api/auth")]
 [Produces("application/json")]
 public class AuthController : ControllerBase
 {
-    private readonly JobApplyBotDbContext _db;
     private readonly IConfiguration _config;
 
-    public AuthController(JobApplyBotDbContext db, IConfiguration config)
-    {
-        _db    = db;
-        _config = config;
-    }
-
-    /// <summary>Register a new user account.</summary>
-    // POST /api/auth/register
-    [HttpPost("register")]
-    [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status201Created)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Register([FromBody] RegisterRequest request)
-    {
-        if (!ModelState.IsValid)
-            return BadRequest(ApiResponse<object>.Fail(FirstError()));
-
-        var normalised = request.Email.ToLowerInvariant().Trim();
-        bool exists = await _db.Users.AnyAsync(u => u.Email == normalised);
-        if (exists)
-            return Conflict(ApiResponse.Fail("An account with this email already exists."));
-
-        var user = new User
-        {
-            FullName     = request.FullName.Trim(),
-            Email        = normalised,
-            PasswordHash = PasswordHelper.Hash(request.Password),
-            CreatedAt    = DateTime.UtcNow
-        };
-
-        _db.Users.Add(user);
-        await _db.SaveChangesAsync();
-
-        var token    = GenerateToken(user);
-        var response = BuildAuthResponse(user, token);
-        return CreatedAtAction(nameof(Register), ApiResponse<AuthResponse>.Ok(response, "Account created successfully."));
-    }
+    public AuthController(IConfiguration config) => _config = config;
 
     /// <summary>Authenticate and receive a JWT token.</summary>
     // POST /api/auth/login
     [HttpPost("login")]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Login([FromBody] LoginRequest request)
+    public IActionResult Login([FromBody] LoginRequest request)
     {
         if (!ModelState.IsValid)
-            return BadRequest(ApiResponse<object>.Fail(FirstError()));
+            return BadRequest(ApiResponse.Fail(FirstError()));
 
-        var normalised = request.Email.ToLowerInvariant().Trim();
-        var user       = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalised);
+        var cfgEmail    = _config["SingleUser:Email"]    ?? "";
+        var cfgPassword = _config["SingleUser:Password"] ?? "";
+        var fullName    = _config["SingleUser:FullName"] ?? "User";
 
-        if (user == null || !PasswordHelper.Verify(request.Password, user.PasswordHash))
+        if (!string.Equals(request.Email.Trim(), cfgEmail, StringComparison.OrdinalIgnoreCase)
+            || request.Password != cfgPassword)
             return Unauthorized(ApiResponse.Fail("Invalid email or password."));
 
-        var token = GenerateToken(user);
-        return Ok(ApiResponse<AuthResponse>.Ok(BuildAuthResponse(user, token), "Login successful."));
+        var token    = GenerateToken(cfgEmail, fullName);
+        var response = BuildAuthResponse(cfgEmail, fullName, token);
+        return Ok(ApiResponse<AuthResponse>.Ok(response, "Login successful."));
     }
 
     // ── Private helpers ───────────────────────────────────────────────────
-    private string GenerateToken(User user)
+    private string GenerateToken(string email, string fullName)
     {
         var key     = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
         var creds   = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-        var hours   = int.Parse(_config["Jwt:ExpiryHours"] ?? "24");
+        var hours   = int.Parse(_config["Jwt:ExpiryHours"] ?? "720");
         var expires = DateTime.UtcNow.AddHours(hours);
 
-        // Use ClaimTypes.NameIdentifier so all controllers can read it uniformly
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new Claim(JwtRegisteredClaimNames.Sub,   user.Id.ToString()),
-            new Claim(JwtRegisteredClaimNames.Email, user.Email),
-            new Claim(JwtRegisteredClaimNames.Name,  user.FullName),
+            new Claim(ClaimTypes.NameIdentifier, "1"),
+            new Claim(JwtRegisteredClaimNames.Sub,   "1"),
+            new Claim(JwtRegisteredClaimNames.Email, email),
+            new Claim(JwtRegisteredClaimNames.Name,  fullName),
             new Claim(JwtRegisteredClaimNames.Jti,   Guid.NewGuid().ToString())
         };
 
@@ -106,20 +71,19 @@ public class AuthController : ControllerBase
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    private static AuthResponse BuildAuthResponse(User user, string token)
+    private static AuthResponse BuildAuthResponse(string email, string fullName, string token)
     {
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
         return new AuthResponse
         {
             Token     = token,
-            FullName  = user.FullName,
-            Email     = user.Email,
+            FullName  = fullName,
+            Email     = email,
             ExpiresAt = jwt.ValidTo
         };
     }
 
     private string FirstError()
-        => ModelState.Values
-            .SelectMany(v => v.Errors)
-            .FirstOrDefault()?.ErrorMessage ?? "Invalid request.";
+        => ModelState.Values.SelectMany(v => v.Errors)
+                            .FirstOrDefault()?.ErrorMessage ?? "Invalid request.";
 }

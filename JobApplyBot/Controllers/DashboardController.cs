@@ -1,11 +1,8 @@
-using System.Security.Claims;
-using JobApplyBot.Data;
 using JobApplyBot.DTOs;
 using JobApplyBot.DTOs.Dashboard;
-using JobApplyBot.Models;
+using JobApplyBot.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace JobApplyBot.Controllers;
 
@@ -15,75 +12,55 @@ namespace JobApplyBot.Controllers;
 [Produces("application/json")]
 public class DashboardController : ControllerBase
 {
-    private readonly JobApplyBotDbContext _db;
+    private readonly InMemoryStore _store;
 
-    public DashboardController(JobApplyBotDbContext db) => _db = db;
+    public DashboardController(InMemoryStore store) => _store = store;
 
-    private int CurrentUserId =>
-        int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? throw new UnauthorizedAccessException("User identity not found."));
-
-    /// <summary>Get overall statistics for the authenticated user.</summary>
+    /// <summary>Get overall statistics from the in-memory store.</summary>
     // GET /api/dashboard/stats
     [HttpGet("stats")]
     [ProducesResponseType(typeof(ApiResponse<DashboardStatsResponse>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetStats()
+    public IActionResult GetStats()
     {
-        var uid = CurrentUserId;
-
-        var totalResumes  = await _db.Resumes.CountAsync(r => r.UserId == uid);
-        var defaultResume = await _db.Resumes
-            .FirstOrDefaultAsync(r => r.UserId == uid && r.IsDefault);
-        var totalRec      = await _db.Recruiters.CountAsync(r => r.UserId == uid);
-        var activeRec     = await _db.Recruiters.CountAsync(r => r.UserId == uid && r.IsActive);
-        var totalApps     = await _db.Applications.CountAsync(a => a.Recruiter.UserId == uid);
-        var sent          = await _db.Applications.CountAsync(a => a.Recruiter.UserId == uid && a.Status == ApplicationStatus.Sent);
-        var pending       = await _db.Applications.CountAsync(a => a.Recruiter.UserId == uid && a.Status == ApplicationStatus.Pending);
-        var failed        = await _db.Applications.CountAsync(a => a.Recruiter.UserId == uid && a.Status == ApplicationStatus.Failed);
-        var totalTemplates = await _db.EmailTemplates.CountAsync(t => t.UserId == uid);
-
+        var history = _store.SendHistory;
         var stats = new DashboardStatsResponse
         {
-            TotalResumes          = totalResumes,
-            DefaultResumeFileName = defaultResume?.FileName,
-            TotalRecruiters       = totalRec,
-            ActiveRecruiters      = activeRec,
-            TotalEmailsSent       = sent,
-            PendingApplications   = pending,
-            FailedApplications    = failed,
-            TotalApplications     = totalApps,
-            TotalTemplates        = totalTemplates
+            TotalResumes          = _store.Resumes.Count,
+            DefaultResumeFileName = _store.GetDefaultResume()?.FileName,
+            TotalRecruiters       = 0,
+            ActiveRecruiters      = 0,
+            TotalEmailsSent       = history.Count(r => r.Status == "Sent"),
+            PendingApplications   = history.Count(r => r.Status == "Pending"),
+            FailedApplications    = history.Count(r => r.Status == "Failed"),
+            TotalApplications     = history.Count,
+            TotalTemplates        = _store.Templates.Count
         };
 
         return Ok(ApiResponse<DashboardStatsResponse>.Ok(stats));
     }
 
-    /// <summary>Get the most recent application activity.</summary>
+    /// <summary>Get the most recent send history.</summary>
     // GET /api/dashboard/recent-applications
     [HttpGet("recent-applications")]
     [ProducesResponseType(typeof(ApiListResponse<RecentApplicationItem>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetRecentApplications([FromQuery] int count = 10)
+    public IActionResult GetRecentApplications([FromQuery] int count = 10)
     {
         if (count < 1 || count > 100) count = 10;
-        var uid = CurrentUserId;
 
-        var list = await _db.Applications
-            .Where(a => a.Recruiter.UserId == uid)
-            .Include(a => a.Recruiter)
-            .OrderByDescending(a => a.CreatedAt)
+        var list = _store.SendHistory
+            .OrderByDescending(r => r.CreatedAt)
             .Take(count)
-            .Select(a => new RecentApplicationItem
+            .Select(r => new RecentApplicationItem
             {
-                Id             = a.Id,
-                RecruiterEmail = a.Recruiter.Email,
-                RecruiterName  = a.Recruiter.RecruiterName,
-                CompanyName    = a.Recruiter.CompanyName,
-                Subject        = a.Subject,
-                Status         = a.Status,
-                SentAt         = a.SentAt,
-                CreatedAt      = a.CreatedAt
-            })
-            .ToListAsync();
+                Id             = r.Id,
+                RecruiterEmail = r.Email,
+                RecruiterName  = null,
+                CompanyName    = null,
+                Subject        = r.Subject,
+                Status         = r.Status,
+                SentAt         = r.SentAt,
+                CreatedAt      = r.CreatedAt
+            });
 
         return Ok(ApiListResponse<RecentApplicationItem>.Ok(list));
     }
