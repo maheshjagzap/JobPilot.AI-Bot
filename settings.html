@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Settings · JobApplyBot</title><link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/dashboard.css"><link rel="stylesheet" href="css/responsive.css"></head>
+<body data-page="settings"><div class="app-shell"><aside class="sidebar" id="sidebar"></aside><div class="sidebar-backdrop" id="sidebar-backdrop"></div><main class="main-area"><header class="topbar"><div class="topbar-left"><button class="icon-button mobile-menu-button" data-menu-toggle aria-label="Open navigation">☰</button><span class="topbar-title">Settings</span></div><div class="topbar-right"><div class="topbar-user"><span class="avatar" data-user-initials>U</span><span class="topbar-user-copy"><b data-user-name>My account</b><small>Personal workspace</small></span></div></div></header><div class="page-content">
+
+<section class="page-heading"><div><span class="eyebrow">PREFERENCES</span><h1>Settings</h1><p>Configure your email account so applications are sent from your own address.</p></div></section>
+
+<section class="settings-layout"><div class="stack">
+
+  <!-- ── Email account (SMTP) ── -->
+  <section class="card">
+    <div class="card-header"><div><h2>Email account</h2><p class="card-subtitle">Your Gmail address and app password. Emails are sent from your account — recruiters see your name and address.</p></div></div>
+    <div class="card-body">
+      <div id="smtp-current" class="muted">Loading…</div>
+      <form id="smtp-form" style="margin-top:16px">
+        <div class="field">
+          <label for="smtp-from-name">Your full name</label>
+          <input id="smtp-from-name" type="text" placeholder="John Doe" required>
+          <p class="field-hint">Shown as the sender name in every email you send.</p>
+        </div>
+        <div class="field">
+          <label for="smtp-from-email">Your Gmail address</label>
+          <input id="smtp-from-email" type="email" placeholder="john@gmail.com" required>
+        </div>
+        <div class="field">
+          <label for="smtp-password">Gmail app password</label>
+          <div class="password-row">
+            <input id="smtp-password" type="password" placeholder="xxxx xxxx xxxx xxxx" autocomplete="new-password">
+            <button type="button" class="button button-secondary button-small" id="toggle-password">Show</button>
+          </div>
+          <p class="field-hint">Leave blank to keep your existing password. To generate an app password: Google Account → Security → 2-Step Verification → App passwords.</p>
+        </div>
+        <div class="field">
+          <label for="smtp-host">SMTP host <span class="muted">(default: smtp.gmail.com)</span></label>
+          <input id="smtp-host" type="text" value="smtp.gmail.com" required>
+        </div>
+        <div class="field">
+          <label for="smtp-port">SMTP port <span class="muted">(default: 587)</span></label>
+          <input id="smtp-port" type="number" value="587" min="1" max="65535" required>
+        </div>
+        <div class="field-actions">
+          <button type="submit" class="button button-primary" id="smtp-save-btn">Save email account</button>
+          <button type="button" class="button button-secondary" id="smtp-test-btn">Send test email</button>
+          <button type="button" class="button button-danger"    id="smtp-delete-btn">Remove</button>
+        </div>
+      </form>
+      <div id="smtp-status" class="muted" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <!-- ── Profile ── -->
+  <section class="card">
+    <div class="card-header"><div><h2>Profile information</h2><p class="card-subtitle">Details associated with your signed-in account.</p></div></div>
+    <div class="card-body">
+      <div id="profile-info" class="muted">—</div>
+      <div class="field-actions"><button class="button button-secondary" id="settings-logout">Log out</button></div>
+    </div>
+  </section>
+
+</div><div class="stack">
+
+  <!-- ── API connection ── -->
+  <section class="card">
+    <div class="card-header"><div><h2>Backend API connection</h2><p class="card-subtitle">Set once during setup. Stored in this browser only.</p></div></div>
+    <div class="card-body">
+      <form id="api-settings-form">
+        <div class="field">
+          <label for="api-base-url">Backend API base URL</label>
+          <input id="api-base-url" type="url" placeholder="http://localhost:5240" required>
+          <p class="field-hint">The ASP.NET Core server address. Default for local HTTP: http://localhost:5240</p>
+        </div>
+        <div class="field-actions"><button type="submit" class="button button-primary">Save API URL</button></div>
+      </form>
+      <p class="info-callout">Connection status: <strong id="api-status">Not checked</strong></p>
+    </div>
+  </section>
+
+  <!-- ── Session ── -->
+  <section class="card">
+    <div class="card-header"><h2>Session security</h2></div>
+    <div class="card-body">
+      <p class="muted">Your token is held in session storage and cleared on sign-out.</p>
+      <button class="button button-danger" id="settings-clear-session">Sign out of this session</button>
+    </div>
+  </section>
+
+</div></section>
+</div></main></div><div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="js/config.js"></script><script src="js/api.js"></script><script src="js/settings.js"></script></body></html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · JobApplyBot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/responsive.css">
+</head>
+<body data-page="login" class="login-page">
+  <button class="theme-toggle-floating" type="button" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode">🌙</button>
+  <main class="login-layout">
+    <section class="login-brand">
+      <a class="brand brand-light" href="login.html"><span class="brand-mark">J</span><span>JobApply<span class="brand-accent">Bot</span></span></a>
+      <div class="login-pitch">
+        <span class="eyebrow">YOUR JOB SEARCH, IN CONTROL</span>
+        <h1>Make every application<br>count.</h1>
+        <p>Keep your resumes, recruiter outreach and applications organized in one focused workspace.</p>
+        <div class="login-art" aria-hidden="true"><div class="art-card art-card-main"><span class="art-check">✓</span><div><b>Application prepared</b><small>Product Designer · Acme Inc.</small></div><span class="art-pill">Ready</span></div><div class="art-card art-card-small"><span class="art-icon">↗</span><div><b>Stay on top of it</b><small>Your activity, at a glance</small></div></div></div>
+      </div>
+      <p class="login-foot">A calmer way to move your career forward.</p>
+    </section>
+    <section class="login-panel">
+      <form class="login-form" id="login-form" method="post" action="login.html">
+        <div class="mobile-login-brand"><a class="brand" href="login.html"><span class="brand-mark">J</span><span>JobApply<span class="brand-accent">Bot</span></span></a></div>
+        <span class="eyebrow">WELCOME BACK</span>
+        <h2>Sign in to your account</h2>
+        <p class="muted">Enter your details to access your workspace.</p>
+        <div class="field" id="full-name-field" hidden>
+          <label for="full-name">Full name</label>
+          <input id="full-name" name="fullName" type="text" autocomplete="name" maxlength="200" placeholder="Your name">
+        </div>
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="username" placeholder="you@example.com" required>
+        <label for="password">Password</label>
+        <div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" type="button" aria-label="Show password" data-password-toggle>Show</button></div>
+        <button class="button button-primary button-wide login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        <p class="login-note" id="auth-mode-prompt">New here? <button class="button button-quiet" id="auth-mode-toggle" type="button">Create an account</button></p>
+        <p class="login-note">Sign-in is securely handled by your configured API.</p>
+        <div class="form-message" id="login-message" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+  </main>
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  <script src="js/config.js"></script><script src="js/api.js"></script><script src="js/auth.js"></script>
+</body>
+</html>
