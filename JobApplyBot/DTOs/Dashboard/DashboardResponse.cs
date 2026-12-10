@@ -24,24 +24,3 @@ public class RecentApplicationItem
     public DateTime? SentAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }
-
-public class DashboardResumeItem
-{
-    public int Id { get; set; }
-    public string FileName { get; set; } = null!;
-    public bool IsDefault { get; set; }
-    public bool IsActive { get; set; }
-    public bool HasAnalysis { get; set; }
-    public DateTime UploadedAt { get; set; }
-}
-
-public class RecruiterStatsItem
-{
-    public int RecruiterId { get; set; }
-    public string Email { get; set; } = null!;
-    public string? RecruiterName { get; set; }
-    public string? CompanyName { get; set; }
-    public int TotalApplications { get; set; }
-    public string? LastStatus { get; set; }
-    public DateTime? LastSentAt { get; set; }
-}

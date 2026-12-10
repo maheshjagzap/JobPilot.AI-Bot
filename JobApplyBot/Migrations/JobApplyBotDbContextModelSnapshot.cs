@@ -80,62 +80,6 @@ namespace JobApplyBot.Migrations
                     b.ToTable("Applications", (string)null);
                 });
 
-            modelBuilder.Entity("JobApplyBot.Models.CandidateProfile", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<DateTime?>("AnalysisDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("CandidateName")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("datetime2")
-                        .HasDefaultValueSql("GETUTCDATE()");
-
-                    b.Property<string>("Email")
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<decimal?>("ExperienceYears")
-                        .HasColumnType("decimal(4,1)");
-
-                    b.Property<string>("ExtractedText")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Phone")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<int>("ResumeId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Skills")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Summary")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("datetime2")
-                        .HasDefaultValueSql("GETUTCDATE()");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ResumeId")
-                        .IsUnique();
-
-                    b.ToTable("CandidateProfiles", (string)null);
-                });
-
             modelBuilder.Entity("JobApplyBot.Models.EmailLog", b =>
                 {
                     b.Property<int>("Id")
@@ -303,11 +247,6 @@ namespace JobApplyBot.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
 
-                    b.Property<bool>("IsActive")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bit")
-                        .HasDefaultValue(true);
-
                     b.Property<bool>("IsDefault")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -445,17 +384,6 @@ namespace JobApplyBot.Migrations
                     b.Navigation("Resume");
                 });
 
-            modelBuilder.Entity("JobApplyBot.Models.CandidateProfile", b =>
-                {
-                    b.HasOne("JobApplyBot.Models.Resume", "Resume")
-                        .WithOne("CandidateProfile")
-                        .HasForeignKey("JobApplyBot.Models.CandidateProfile", "ResumeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Resume");
-                });
-
             modelBuilder.Entity("JobApplyBot.Models.EmailLog", b =>
                 {
                     b.HasOne("JobApplyBot.Models.Application", "Application")
@@ -529,8 +457,6 @@ namespace JobApplyBot.Migrations
             modelBuilder.Entity("JobApplyBot.Models.Resume", b =>
                 {
                     b.Navigation("Applications");
-
-                    b.Navigation("CandidateProfile");
                 });
 
             modelBuilder.Entity("JobApplyBot.Models.User", b =>

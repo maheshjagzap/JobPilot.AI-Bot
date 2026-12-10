@@ -10,7 +10,6 @@ public class JobApplyBotDbContext : DbContext
 
     public DbSet<User>             Users             { get; set; }
     public DbSet<Resume>           Resumes           { get; set; }
-    public DbSet<CandidateProfile> CandidateProfiles { get; set; }
     public DbSet<Recruiter>        Recruiters        { get; set; }
     public DbSet<EmailTemplate>    EmailTemplates    { get; set; }
     public DbSet<Application>      Applications      { get; set; }
@@ -42,30 +41,11 @@ public class JobApplyBotDbContext : DbContext
             e.Property(r => r.FilePath).HasMaxLength(1000).IsRequired();
             e.Property(r => r.FileType).HasMaxLength(10).IsRequired();
             e.Property(r => r.IsDefault).HasDefaultValue(false);
-            e.Property(r => r.IsActive).HasDefaultValue(true);
             e.Property(r => r.UploadedAt).HasDefaultValueSql("GETUTCDATE()");
             e.HasOne(r => r.User)
              .WithMany(u => u.Resumes)
              .HasForeignKey(r => r.UserId)
              .OnDelete(DeleteBehavior.Restrict);
-        });
-
-        // ── CandidateProfiles ────────────────────────────────────
-        modelBuilder.Entity<CandidateProfile>(e =>
-        {
-            e.ToTable("CandidateProfiles");
-            e.HasKey(c => c.Id);
-            e.Property(c => c.CandidateName).HasMaxLength(200);
-            e.Property(c => c.Email).HasMaxLength(256);
-            e.Property(c => c.Phone).HasMaxLength(50);
-            e.Property(c => c.ExperienceYears).HasColumnType("decimal(4,1)");
-            e.Property(c => c.CreatedAt).HasDefaultValueSql("GETUTCDATE()");
-            e.Property(c => c.UpdatedAt).HasDefaultValueSql("GETUTCDATE()");
-            e.HasOne(c => c.Resume)
-             .WithOne(r => r.CandidateProfile)
-             .HasForeignKey<CandidateProfile>(c => c.ResumeId)
-             .OnDelete(DeleteBehavior.Restrict);
-            e.HasIndex(c => c.ResumeId).IsUnique();
         });
 
         // ── Recruiters ───────────────────────────────────────────

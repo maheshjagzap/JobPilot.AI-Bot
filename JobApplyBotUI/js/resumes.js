@@ -19,18 +19,14 @@
       var id = idOf(resume);
       var name = J.value(resume, ["fileName", "originalFileName", "name"], "Resume");
       var isDefault = flag(resume, ["isDefault", "default"]);
-      var active = flag(resume, ["isActive", "active"]);
       var uploaded = J.value(resume, ["uploadDate", "uploadedAt", "createdAt"], null);
       var date = uploaded && !isNaN(new Date(uploaded).getTime()) ? new Date(uploaded).toLocaleDateString() : "Date not provided";
       var buttons = id !== null ? '<button class="button button-secondary button-small" data-resume-action="details" data-id="' + J.escape(id) + '">Details</button>' : "";
-      buttons += '<a class="button button-secondary button-small" href="resume-analysis.html?id=' + encodeURIComponent(id || "") + '">Analyze</a>';
       if (!isDefault && id !== null) buttons += '<button class="button button-secondary button-small" data-resume-action="default" data-id="' + J.escape(id) + '">Set default</button>';
-      if (id !== null)       buttons += '<button class="button button-secondary button-small" data-resume-action="toggle" data-active="' + String(active) + '" data-id="' + J.escape(id) + '">' + (active === true ? "Deactivate" : "Activate") + '</button>';
       if (id !== null) buttons += '<button class="button button-danger button-small" data-resume-action="delete" data-id="' + J.escape(id) + '">Delete</button>';
       return '<article class="file-card"><span class="resume-symbol">FILE</span><span class="list-row-main"><b>' + J.escape(name) +
         '</b><small>Uploaded ' + J.escape(date) + '</small></span>' + (isDefault ? '<span class="badge">DEFAULT</span>' : '') +
-        '<span class="status ' + (active === null ? "" : active ? "status-active" : "status-inactive") + '">' + (active === null ? "Status unavailable" : active ? "Active" : "Inactive") +
-        '</span><div class="row-actions">' + buttons + '</div></article>';
+        '<div class="row-actions">' + buttons + '</div></article>';
     }).join("");
   }
   function load() {
@@ -79,7 +75,6 @@
         var fields = [
           ["File name", J.value(item, ["fileName", "originalFileName", "name"], "—")],
           ["Uploaded", J.value(item, ["uploadDate", "uploadedAt", "createdAt"], "—")],
-          ["Status", flag(item, ["isActive", "active"]) === null ? "Not provided" : flag(item, ["isActive", "active"]) ? "Active" : "Inactive"],
           ["Default resume", flag(item, ["isDefault", "default"]) ? "Yes" : "No"]
         ];
         document.getElementById("resume-detail-content").innerHTML = fields.map(function (entry) {
@@ -93,7 +88,6 @@
     var method = "PUT";
     var path = "/api/resume/" + id;
     if (action === "default") path += "/set-default";
-    if (action === "toggle") path += button.dataset.active === "true" ? "/deactivate" : "/activate";
     if (action === "delete") {
       if (!window.confirm("Delete this resume? This action cannot be undone.")) return;
       method = "DELETE";

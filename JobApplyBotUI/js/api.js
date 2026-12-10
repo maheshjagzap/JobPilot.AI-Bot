@@ -4,8 +4,6 @@
   var links = [
     ["dashboard.html", "Dashboard", "⌂"],
     ["resumes.html", "My Resumes", "▤"],
-    ["resume-analysis.html", "Resume Checker", "⌕"],
-    ["recruiters.html", "Recruiters", "♙"],
     ["email-templates.html", "Email Templates", "✉"],
     ["quick-email.html", "Quick Email", "⚡"],
     ["applications.html", "Applications", "↗"],
@@ -13,13 +11,13 @@
   ];
 
   function readStorage(key) {
-    try { return window.sessionStorage.getItem(key); }
-    catch (error) { console.warn("Session storage is unavailable.", error); return null; }
+    try { return window.localStorage.getItem(key); }
+    catch (error) { console.warn("Local storage is unavailable.", error); return null; }
   }
   function writeStorage(key, value) {
     try {
-      if (value === null) window.sessionStorage.removeItem(key);
-      else window.sessionStorage.setItem(key, value);
+      if (value === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, value);
     } catch (error) {
       throw new Error("This browser could not store your session. Check browser privacy settings.");
     }
@@ -142,15 +140,15 @@
     var sidebar = document.getElementById("sidebar");
     if (!sidebar) return;
     var nav = links.map(function (item) {
-      var active = item[0] === page + ".html" || (page === "resume-analysis" && item[0] === "resume-analysis.html");
+      var active = item[0] === page + ".html";
       return '<a class="side-link' + (active ? ' active' : '') + '" href="' + item[0] + '"' +
         (active ? ' aria-current="page"' : '') + '><span class="nav-icon" aria-hidden="true">' + item[2] +
         '</span><span>' + item[1] + '</span></a>';
     }).join("");
     sidebar.innerHTML = '<a class="brand" href="dashboard.html"><span class="brand-mark">J</span><span>JobApply<span class="brand-accent">Bot</span></span></a>' +
       '<div class="nav-label">WORKSPACE</div><nav class="side-nav" aria-label="Main navigation">' + nav + '</nav>' +
-      '<div class="sidebar-bottom"><div class="sidebar-help"><b>Keep your search moving</b><p>Prepare thoughtfully before starting a send.</p><a href="applications.html">Go to applications →</a></div>' +
-      '<button class="theme-row" type="button" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode"><span data-theme-glyph>🌙</span><span>Dark mode</span></button>' +
+      '<div class="sidebar-bottom"><div class="sidebar-help"><b>Keep your search moving</b><p>Paste HR addresses and send your application in one step.</p><a href="quick-email.html">Go to Quick Email →</a></div>' +
+      '<button class="theme-row" type="button" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode"><span data-theme-glyph>\u263D</span><span>Dark mode</span></button>' +
       '<div class="user-mini"><span class="avatar" data-user-initials>U</span><span><b data-user-name>My account</b><small>Personal workspace</small></span>' +
       '<button class="button button-quiet" data-sign-out aria-label="Sign out">↪</button></div></div>';
     var saved = readStorage(config.userStorageKey);

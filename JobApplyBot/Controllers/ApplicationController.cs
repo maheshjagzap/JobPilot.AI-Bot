@@ -32,161 +32,6 @@ public class ApplicationController : ControllerBase
             ?? throw new UnauthorizedAccessException("User identity not found."));
 
     /// <summary>
-    /// Prepare application records for selected or all active recruiters.
-    /// This does NOT send any emails. Call /start to begin sending.
-    /// </summary>
-    // POST /api/application/prepare
-    [HttpPost("prepare")]
-    [ProducesResponseType(typeof(ApiResponse<PrepareApplicationResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Prepare([FromBody] PrepareApplicationRequest request)
-    {
-        var uid = CurrentUserId;
-
-        // 1. Resolve resume
-        Resume? resume;
-        if (request.ResumeId.HasValue)
-        {
-            resume = await _db.Resumes.FirstOrDefaultAsync(
-                r => r.Id == request.ResumeId.Value && r.UserId == uid && r.IsActive);
-            if (resume == null)
-                return BadRequest(ApiResponse.Fail("Selected resume not found or inactive."));
-        }
-        else
-        {
-            resume = await _db.Resumes.FirstOrDefaultAsync(
-                r => r.UserId == uid && r.IsDefault && r.IsActive);
-            if (resume == null)
-                return BadRequest(ApiResponse.Fail(
-                    "No default resume set. Upload a resume and set it as default, or specify a resumeId."));
-        }
-
-        // 2. Resolve template
-        EmailTemplate? template;
-        if (request.EmailTemplateId.HasValue)
-        {
-            template = await _db.EmailTemplates.FirstOrDefaultAsync(
-                t => t.Id == request.EmailTemplateId.Value && t.UserId == uid && t.IsActive);
-            if (template == null)
-                return BadRequest(ApiResponse.Fail("Selected email template not found or inactive."));
-        }
-        else
-        {
-            template = await _db.EmailTemplates.FirstOrDefaultAsync(
-                t => t.UserId == uid && t.IsDefault && t.IsActive);
-            if (template == null)
-                return BadRequest(ApiResponse.Fail(
-                    "No default email template set. Create a template and set it as default, or specify an emailTemplateId."));
-        }
-
-        // 3. Candidate name from the resume's saved profile
-        var profile       = await _db.CandidateProfiles.FirstOrDefaultAsync(c => c.ResumeId == resume.Id);
-        var candidateName = profile?.CandidateName;
-
-        // 4. Resolve target recruiters (must belong to this user)
-        IQueryable<Recruiter> recruiterQuery = _db.Recruiters
-            .Where(r => r.UserId == uid && r.IsActive);
-
-        if (request.RecruiterIds.Count > 0)
-            recruiterQuery = recruiterQuery.Where(r => request.RecruiterIds.Contains(r.Id));
-
-        var recruiters = await recruiterQuery.ToListAsync();
-        if (recruiters.Count == 0)
-            return BadRequest(ApiResponse.Fail(
-                "No active recruiters found. Add recruiters or check the specified IDs."));
-
-        // 5. Find recruiters that already have an unsent/sent application
-        //    Guard: if same recruiter already has Pending or Sent for ANY resume/template combo
-        //    prevent re-sending to the same recruiter unless previous attempt Failed/Skipped
-        var alreadySentOrPending = await _db.Applications
-            .Where(a => a.Recruiter.UserId == uid
-                     && (a.Status == ApplicationStatus.Pending
-                         || a.Status == ApplicationStatus.Sent
-                         || a.Status == ApplicationStatus.Processing))
-            .Select(a => a.RecruiterId)
-            .ToHashSetAsync();
-
-        var response = new PrepareApplicationResponse();
-        var newApps  = new List<Application>();
-
-        foreach (var recruiter in recruiters)
-        {
-            if (alreadySentOrPending.Contains(recruiter.Id))
-            {
-                response.AlreadyPending++;
-                continue;
-            }
-
-            var subject = EmailGeneratorHelper.GenerateSubject(recruiter.JobTitle, candidateName);
-            var body    = EmailGeneratorHelper.ResolvePlaceholders(
-                template.UniversalMessage,
-                candidateName,
-                recruiter.CompanyName,
-                recruiter.JobTitle);
-
-            newApps.Add(new Application
-            {
-                RecruiterId     = recruiter.Id,
-                ResumeId        = resume.Id,
-                EmailTemplateId = template.Id,
-                Subject         = subject,
-                EmailBody       = body,     // exact message, never auto-modified
-                Status          = ApplicationStatus.Pending,
-                CreatedAt       = DateTime.UtcNow
-            });
-        }
-
-        if (newApps.Count > 0)
-        {
-            _db.Applications.AddRange(newApps);
-            await _db.SaveChangesAsync();
-        }
-
-        // Reload with navigation properties for response
-        var ids   = newApps.Select(a => a.Id).ToList();
-        var saved = await _db.Applications
-            .Where(a => ids.Contains(a.Id))
-            .Include(a => a.Recruiter)
-            .Include(a => a.Resume)
-            .Include(a => a.EmailTemplate)
-            .ToListAsync();
-
-        response.TotalPrepared = newApps.Count;
-        response.Applications  = saved.Select(MapToResponse).ToList();
-
-        var msg = response.TotalPrepared == 0
-            ? $"No new applications created. {response.AlreadyPending} recruiter(s) already have pending or sent applications."
-            : $"{response.TotalPrepared} application(s) prepared. {response.AlreadyPending} already pending/sent (skipped).";
-
-        return Ok(ApiResponse<PrepareApplicationResponse>.Ok(response, msg));
-    }
-
-    /// <summary>
-    /// Start sending all Pending applications in the background.
-    /// Only the authenticated user's pending applications are sent.
-    /// </summary>
-    // POST /api/application/start
-    [HttpPost("start")]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Start()
-    {
-        if (_emailSender.IsRunning)
-            return BadRequest(ApiResponse.Fail("Email sending is already in progress."));
-
-        var uid     = CurrentUserId;
-        var pending = await _db.Applications.AnyAsync(
-            a => a.Recruiter.UserId == uid && a.Status == ApplicationStatus.Pending);
-
-        if (!pending)
-            return BadRequest(ApiResponse.Fail(
-                "No pending applications found. Use /prepare first."));
-
-        _emailSender.Start(uid);
-        return Ok(ApiResponse.Ok("Email sending started in the background."));
-    }
-
-    /// <summary>
     /// Quick Email: create applications for one or more HR email addresses using the
     /// user's default resume and default email template, then send only those applications.
     /// No recruiter name, company, or job details are required.
@@ -243,7 +88,7 @@ public class ApplicationController : ControllerBase
 
         // ── 2. Default resume ────────────────────────────────────────────
         var resume = await _db.Resumes.FirstOrDefaultAsync(
-            r => r.UserId == uid && r.IsDefault && r.IsActive);
+            r => r.UserId == uid && r.IsDefault);
         if (resume == null)
             return BadRequest(ApiResponse.Fail(
                 "No default resume set. Upload a resume and set it as default first."));
@@ -255,10 +100,9 @@ public class ApplicationController : ControllerBase
             return BadRequest(ApiResponse.Fail(
                 "No default email template set. Create a template and set it as default first."));
 
-        // ── 4. Candidate name (resume profile, then user account name) ────
-        var profile = await _db.CandidateProfiles.FirstOrDefaultAsync(c => c.ResumeId == resume.Id);
-        var user    = await _db.Users.FindAsync(uid);
-        var candidateName = profile?.CandidateName ?? user?.FullName;
+        // ── 4. Candidate name (from the user account) ─────────────────────
+        var user = await _db.Users.FindAsync(uid);
+        var candidateName = user?.FullName;
 
         // ── 5. Subject and body ───────────────────────────────────────────
         // The saved subject template is used when it can be fully resolved.

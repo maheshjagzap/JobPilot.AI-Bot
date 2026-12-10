@@ -20,7 +20,7 @@
     document.documentElement.dataset.theme = theme;
     try { window.localStorage.setItem(THEME_KEY, theme); }
     catch (error) { console.warn("Theme preference could not be stored.", error); }
-    var glyph = theme === "dark" ? "☀" : "🌙";
+    var glyph = theme === "dark" ? "\u2600" : "\u263D";
     var label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
     document.querySelectorAll("[data-theme-toggle]").forEach(function (button) {
       var icon = button.querySelector("[data-theme-glyph]");

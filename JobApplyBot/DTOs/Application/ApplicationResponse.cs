@@ -18,10 +18,3 @@ public class ApplicationResponse
     public DateTime? SentAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }
-
-public class PrepareApplicationResponse
-{
-    public int TotalPrepared { get; set; }
-    public int AlreadyPending { get; set; }
-    public List<ApplicationResponse> Applications { get; set; } = new();
-}
