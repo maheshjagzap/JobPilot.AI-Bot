@@ -53,7 +53,7 @@
     console.warn("Browser storage is unavailable; configure the API URL for this session.", error);
   }
   window.JobApplyConfig = {
-    apiBaseUrl: (storedUrl || "http://localhost:5240").replace(/\/+$/, ""),
+    apiBaseUrl: (storedUrl || "http://jobbot.runasp.net").replace(/\/+$/, ""),
     apiBaseUrlStorageKey: "jobapplybot.apiBaseUrl",
     tokenStorageKey: "jobapplybot.authToken",
     userStorageKey: "jobapplybot.user"
